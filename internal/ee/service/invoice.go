@@ -5728,21 +5728,15 @@ func (s *invoiceService) getFlexibleUsageBreakdownForInvoice(ctx context.Context
 	periodGroups := make(map[PeriodKey][]*dto.InvoiceLineItemResponse)
 	featuresByLine := make(map[string]invoiceMeterFeatures)
 
-	for _, lineItem := range usageBasedLineItems {
-		// Skip if no meter ID or feature mapping not found
-		if lineItem.MeterID == nil {
-			continue
-		}
-
+	for _, lineItem := range lineItemMetadata {
 		matches, exists := featuresByMeter[*lineItem.MeterID]
+		lineItem.QuantityDisplay = matches.reportingQuantity(lineItem.Quantity)
 		if !exists {
 			s.Logger.Info(ctx, "no feature found for meter",
 				"meter_id", *lineItem.MeterID,
 				"line_item_id", lineItem.ID)
 			continue
 		}
-
-		featuresByLine[lineItem.ID] = matches
 
 		// Determine the billing period for this line item
 		var periodStart, periodEnd time.Time
@@ -5762,6 +5756,7 @@ func (s *invoiceService) getFlexibleUsageBreakdownForInvoice(ctx context.Context
 			continue
 		}
 
+		featuresByLine[lineItem.ID] = matches
 		periodKey := PeriodKey{Start: periodStart, End: periodEnd}
 		if periodGroups[periodKey] == nil {
 			periodGroups[periodKey] = make([]*dto.InvoiceLineItemResponse, 0)
@@ -5864,7 +5859,6 @@ func (s *invoiceService) mapFlexibleAnalyticsToLineItems(ctx context.Context, an
 		analyticsItems, exists := featureAnalyticsMap[featureID]
 
 		if !exists || len(analyticsItems) == 0 {
-			lineItem.QuantityDisplay = matches.reportingQuantity(lineItem.Quantity)
 			s.Logger.Debug(ctx, "no usage analytics found for line item",
 				"line_item_id", lineItemID,
 				"feature_id", featureID)
