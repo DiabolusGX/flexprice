@@ -4662,31 +4662,58 @@ func (s *InvoiceServiceSuite) TestMeterBreakdownPreservesRuntimeAmount() {
 
 func (s *InvoiceServiceSuite) TestGroupedReportingWithoutAnalyticsRows() {
 	ctx := s.GetContext()
-	svc := s.service.(*invoiceService)
-	logs := &feature.Feature{
-		ID: "logs", BaseModel: types.GetDefaultBaseModel(ctx),
-		ReportingUnit: testutil.NewReportingUnit("GB", "GB", "1000000000"),
+	cust := &customer.Customer{
+		ID: "one_off", ExternalID: "one_off_external", BaseModel: types.GetDefaultBaseModel(ctx),
 	}
-	storage := &feature.Feature{ID: "storage", BaseModel: types.GetDefaultBaseModel(ctx)}
+	s.Require().NoError(s.GetStores().CustomerRepo.Create(ctx, cust))
 	for _, tc := range []struct {
-		name    string
-		matches invoiceMeterFeatures
-		want    string
+		name            string
+		meter           string
+		shared          bool
+		noPeriod        bool
+		unpricedSibling bool
+		want            string
 	}{
-		{"meter still unique", invoiceMeterFeatures{logs}, "25 GB"},
-		{"meter now shared", invoiceMeterFeatures{storage, logs}, ""},
+		{name: "meter still unique", meter: "unique", want: "25 GB"},
+		{name: "meter now shared", meter: "shared", shared: true},
+		{name: "shared meter without a period", meter: "no_period", shared: true, noPeriod: true},
+		{name: "unpriced line on the same meter", meter: "mixed", unpricedSibling: true, want: "25 GB"},
 	} {
 		s.Run(tc.name, func() {
+			logs := &feature.Feature{
+				ID: "logs_" + tc.meter, MeterID: tc.meter, BaseModel: types.GetDefaultBaseModel(ctx),
+				ReportingUnit: testutil.NewReportingUnit("GB", "GB", "1000000000"),
+			}
+			s.Require().NoError(s.GetStores().FeatureRepo.Create(ctx, logs))
+			if tc.shared {
+				s.Require().NoError(s.GetStores().FeatureRepo.Create(ctx, &feature.Feature{
+					ID: "storage_" + tc.meter, MeterID: tc.meter, BaseModel: types.GetDefaultBaseModel(ctx),
+				}))
+			}
 			line := &dto.InvoiceLineItemResponse{
 				InvoiceLineItem: invoice.InvoiceLineItem{
-					Quantity: decimal.NewFromInt(25000000000),
-					Amount:   decimal.NewFromInt(50),
+					ID: "line", PriceID: lo.ToPtr("price"), MeterID: &tc.meter, PriceType: lo.ToPtr(string(types.PRICE_TYPE_USAGE)),
+					Quantity: decimal.NewFromInt(25000000000), Amount: decimal.NewFromInt(50),
 				},
 				QuantityDisplay: "25 GB",
 			}
-			groups, err := svc.mapFlexibleAnalyticsToLineItems(ctx, &dto.GetUsageAnalyticsResponse{},
-				map[string]invoiceMeterFeatures{"line": tc.matches}, map[string]*dto.InvoiceLineItemResponse{"line": line}, true)
+			inv := &dto.InvoiceResponse{
+				Invoice:   invoice.Invoice{CustomerID: cust.ID, InvoiceType: types.InvoiceTypeOneOff},
+				LineItems: []*dto.InvoiceLineItemResponse{line},
+			}
+			if !tc.noPeriod {
+				inv.PeriodStart = lo.ToPtr(s.testData.now.Add(-time.Hour))
+				inv.PeriodEnd = lo.ToPtr(s.testData.now)
+			}
+			if tc.unpricedSibling {
+				sibling := *line
+				sibling.ID = "unpriced"
+				sibling.PriceID = nil
+				inv.LineItems = append(inv.LineItems, &sibling)
+			}
+			groups, err := s.service.CalculateUsageBreakdown(ctx, inv, []string{"source"}, true)
 			s.Require().NoError(err)
+			s.NotContains(groups, "unpriced")
 			s.Empty(groups["line"])
 			s.Equal(tc.want, line.QuantityDisplay)
 			s.Equal("25000000000", line.Quantity.String())
