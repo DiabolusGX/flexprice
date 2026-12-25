@@ -1,0 +1,599 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Subscription pricing in two modes</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --foreground: CanvasText;
+        --background: Canvas;
+        --font-sans: system-ui, sans-serif;
+        --font-mono: ui-monospace, monospace;
+        --border: color-mix(in srgb, CanvasText 19%, Canvas);
+        --secondary: color-mix(in srgb, CanvasText 8%, Canvas);
+        --ring: #5978df;
+        --radius: 9px;
+        --chart-1: #4c6cc5;
+        --chart-2: #118777;
+        --chart-3: #cd7529;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --chart-1: #88a4ff;
+          --chart-2: #53cbb3;
+          --chart-3: #eda44f;
+        }
+      }
+      html {
+        max-width: 780px;
+        margin: auto;
+        padding: 20px 12px;
+      }
+
+      :root {
+        --faint: color-mix(in srgb, var(--foreground) 68%, var(--background));
+        --wire: color-mix(in srgb, var(--foreground) 38%, var(--background));
+        --live: var(--chart-1);
+        --stored: var(--chart-2);
+        --chosen: var(--live);
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        color: var(--foreground);
+        font: 13px/1.42 var(--font-sans);
+      }
+      body.manual {
+        --chosen: var(--stored);
+      }
+      header,
+      .pair,
+      .hint {
+        display: flex;
+        gap: 10px;
+        align-items: center;
+        justify-content: space-between;
+      }
+      code,
+      .fields {
+        font: 12px/1.5 var(--font-mono);
+        overflow-wrap: anywhere;
+      }
+      code {
+        font-weight: 600;
+      }
+      .toggle {
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        display: flex;
+        padding: 3px;
+        gap: 3px;
+      }
+      button {
+        font: 600 13px/1.45 var(--font-sans);
+        border: 0;
+        padding: 5px 16px;
+        cursor: pointer;
+        color: var(--faint);
+        background: transparent;
+        border-radius: calc(var(--radius) - 2px);
+      }
+      button:focus-visible {
+        outline: 2px solid var(--ring);
+      }
+      button[aria-pressed="true"] {
+        color: var(--background);
+        background: var(--foreground);
+      }
+      button[aria-pressed="false"]:hover {
+        background: var(--secondary);
+      }
+      .pair {
+        align-items: stretch;
+        gap: 5%;
+      }
+      .source,
+      .target {
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        padding: 12px 14px;
+      }
+      .source {
+        width: 47.5%;
+        min-width: 0;
+      }
+      .source.active {
+        border-color: var(--chosen);
+        background: color-mix(in srgb, var(--chosen) 6%, transparent);
+      }
+      .source b,
+      .target b {
+        font-size: 14px;
+      }
+      .fields {
+        color: var(--faint);
+        display: block;
+        margin-top: 4px;
+      }
+      .tag {
+        font-size: 10px;
+        text-transform: uppercase;
+        letter-spacing: 0.07em;
+        font-weight: 650;
+        color: var(--faint);
+        margin-bottom: 4px;
+      }
+      .active .tag {
+        color: var(--foreground);
+      }
+      .tag:before {
+        content: "";
+        display: inline-block;
+        width: 8px;
+        height: 8px;
+        margin-right: 6px;
+        border-radius: 50%;
+        background: var(--border);
+      }
+      .active .tag:before {
+        background: var(--chosen);
+      }
+      .junction {
+        width: 100%;
+        height: 27px;
+        display: block;
+        overflow: visible;
+      }
+      path {
+        stroke: var(--wire);
+        fill: none;
+        stroke-width: 1;
+        vector-effect: non-scaling-stroke;
+        stroke-dasharray: 4 3;
+      }
+      path.active {
+        stroke: var(--chosen);
+        stroke-width: 2;
+        stroke-dasharray: none;
+      }
+      .target {
+        text-align: center;
+      }
+      .target .fields {
+        color: var(--foreground);
+      }
+      .target p {
+        margin: 5px 0 0;
+      }
+      .join {
+        height: 23px;
+        border-left: 2px solid var(--chosen);
+        width: 0;
+        margin: auto;
+      }
+      h2 {
+        font-weight: 650;
+        font-size: 15px;
+        margin: 0 0 4px;
+      }
+      p {
+        margin: 5px 0 0;
+        color: var(--faint);
+      }
+      section {
+        margin-top: 18px;
+        padding-top: 15px;
+        border-top: 1px solid var(--border);
+      }
+      .plot {
+        margin: 8px 0;
+        display: grid;
+        grid-template-columns: minmax(113px, 1fr) 1fr 1fr;
+        column-gap: 16px;
+        row-gap: 6px;
+        align-items: center;
+        height: 106px;
+      }
+      .plot .label {
+        font-size: 11px;
+        color: var(--faint);
+        font-weight: 600;
+      }
+      .bar {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        font: 600 12px var(--font-mono);
+        min-width: 0;
+      }
+      .bar i {
+        height: 11px;
+        background: var(--live);
+        border-radius: 2px;
+        width: calc((100% - 22px) * var(--n) / 4);
+      }
+      .bar.warn i {
+        background: var(--chart-3);
+      }
+      #note {
+        font-size: 12px;
+      }
+      .seats {
+        font-variant-numeric: tabular-nums;
+      }
+      .seats .pair {
+        margin-top: 8px;
+      }
+      .seats .pair div {
+        width: 47.5%;
+        padding: 0 0 0 10px;
+        border-left: 2px solid var(--stored);
+      }
+      @media (max-width: 500px) {
+        header {
+          flex-direction: column;
+          gap: 7px;
+        }
+        .toggle {
+          width: 100%;
+        }
+        button {
+          flex: 1;
+        }
+        .source {
+          padding: 10px 8px;
+        }
+        .source b,
+        .target b {
+          font-size: 13px;
+        }
+        .fields {
+          font-size: 11px;
+        }
+        .tag {
+          font-size: 9px;
+          letter-spacing: 0.03em;
+        }
+        .source,
+        .seats .pair div,
+        .plot {
+          font-size: 12px;
+        }
+        .plot {
+          column-gap: 10px;
+          height: 118px;
+        }
+        .target {
+          padding: 11px;
+        }
+        .junction {
+          height: 22px;
+        }
+      }
+      .advance-example {
+        --dim: color-mix(in srgb, var(--foreground) 73%, var(--background));
+        font: 13px/1.45 var(--font-sans);
+        font-variant-numeric: tabular-nums;
+        color: var(--foreground);
+      }
+      .advance-example * {
+        box-sizing: border-box;
+      }
+      .advance-example .switches {
+        display: flex;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 7px 14px;
+      }
+      .advance-example .choices {
+        display: inline-flex;
+        gap: 4px;
+      }
+      .advance-example button {
+        font: 600 12px/1.4 var(--font-sans);
+        padding: 6px 11px;
+        cursor: pointer;
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        background: transparent;
+        color: var(--foreground);
+      }
+      .advance-example button[aria-pressed="true"] {
+        background: var(--foreground);
+        color: var(--background);
+        border-color: var(--foreground);
+      }
+      .advance-example button:focus-visible {
+        outline: 2px solid var(--ring);
+        outline-offset: 2px;
+      }
+      .advance-example .rates {
+        height: 128px;
+        display: grid;
+        grid-template-columns: 122px repeat(3, minmax(0, 1fr));
+        grid-template-rows: 24px 44px 44px;
+        gap: 5px;
+        align-items: center;
+        margin: 12px 0 10px;
+      }
+      .advance-example .edge {
+        text-align: center;
+        font-size: 12px;
+        color: var(--dim);
+      }
+      .advance-example .track {
+        font-size: 12px;
+        line-height: 1.3;
+      }
+      .advance-example .track span {
+        color: var(--dim);
+        display: block;
+      }
+      .advance-example .rate {
+        --tone: var(--chart-1);
+        background: color-mix(in srgb, var(--tone) 13%, transparent);
+        border-left: 3px solid var(--tone);
+        height: 44px;
+        display: grid;
+        align-items: center;
+        justify-items: center;
+        border-radius: 2px;
+        font-size: 14px;
+        font-weight: 650;
+      }
+      .advance-example .rate.later {
+        --tone: var(--chart-2);
+      }
+      .advance-example .rate.wide {
+        grid-column: span 2;
+      }
+      .advance-example .amounts {
+        border-top: 1px solid var(--border);
+        padding-top: 12px;
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px 22px;
+      }
+      .advance-example .amounts strong {
+        display: block;
+        font-size: 14px;
+        margin: 2px 0;
+      }
+      .advance-example .amounts small {
+        display: block;
+        color: var(--dim);
+        font-size: 12px;
+      }
+      .advance-example .amounts .outcome {
+        font-size: 12px;
+        font-weight: 600;
+      }
+      .advance-example .amounts .total {
+        font-weight: 650;
+      }
+      @media (max-width: 490px) {
+        .advance-example .rates {
+          grid-template-columns: 83px repeat(3, minmax(0, 1fr));
+          gap: 3px;
+        }
+        .advance-example .track,
+        .advance-example .edge {
+          font-size: 11px;
+        }
+        .advance-example .amounts {
+          grid-template-columns: 1fr;
+        }
+        .advance-example button {
+          flex: auto;
+        }
+        .advance-example .choices {
+          width: 100%;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <h1 style="font-size: 21px; margin: 0 0 6px">Subscription pricing in two modes</h1>
+    <p style="margin-bottom: 16px">
+      Choose a mode to trace the source of an invoice line. Each subscription uses one source at a time.
+    </p>
+    <header>
+      <code>subscriptions.pricing_mode</code>
+      <div class="toggle" role="group" aria-label="Pricing mode">
+        <button data-mode="latest" aria-pressed="true">Latest</button>
+        <button data-mode="manual" aria-pressed="false">Manual</button>
+      </div>
+    </header>
+    <svg class="junction" viewBox="0 0 700 27" preserveAspectRatio="none" aria-hidden="true">
+      <path data-mode="manual" d="M350 0V12H534V27" />
+      <path data-mode="latest" class="active" d="M350 0V12H166V27" />
+    </svg>
+    <div class="pair">
+      <div class="source active" data-mode="latest">
+        <div class="tag">Live plan</div>
+        <b>Plan prices</b>
+        <span class="fields">
+          entity_id · id
+          <br />
+          start_date · end_date
+        </span>
+        <p>Use event time for usage and the period opening for prepaid fees.</p>
+      </div>
+      <div class="source" data-mode="manual">
+        <div class="tag">Existing default</div>
+        <b>Subscription lines</b>
+        <span class="fields">
+          id · price_id · quantity
+          <br />
+          start_date · end_date
+        </span>
+        <p>Keep seat changes, overrides and line coupons.</p>
+      </div>
+    </div>
+    <svg class="junction" viewBox="0 0 700 27" preserveAspectRatio="none" aria-hidden="true">
+      <path data-mode="manual" d="M534 0V14H350V27" />
+      <path data-mode="latest" class="active" d="M166 0V14H350V27" />
+    </svg>
+    <div class="target" aria-live="polite">
+      <b>SubscriptionLineItem</b>
+      <span class="fields" id="identity">ID from subscription + concrete price</span>
+      <p id="terms">Build in memory. The customer cannot change individual lines.</p>
+    </div>
+    <div class="join"></div>
+    <div class="target">
+      <b>Invoice lines</b>
+      <span class="fields">subscription_line_item_id · price_id · quantity · amount</span>
+      <p>Save the reference in both modes. Finalized invoices keep their billed values.</p>
+    </div>
+    <section id="prepaid">
+      <h2>Latest mode · One monthly fee billed in advance</h2>
+      <p style="margin-bottom: 12px">
+        An April 1 invoice covers all of April. Choose a new price to see how the change affects a subscriber
+        who already paid $100.
+      </p>
+      <div class="advance-example">
+        <div class="switches">
+          <b>Monthly fee changes on April 16</b>
+          <div class="choices" role="group" aria-label="New monthly price">
+            <button type="button" data-dollars="160" aria-pressed="true">Raise to $160</button>
+            <button type="button" data-dollars="60" aria-pressed="false">Cut to $60</button>
+            <button type="button" data-dollars="0" aria-pressed="false">Remove</button>
+          </div>
+        </div>
+        <div aria-live="polite" aria-atomic="true">
+          <div class="rates">
+            <span></span>
+            <span class="edge">Apr 1–15</span>
+            <span class="edge">Apr 16–30</span>
+            <span class="edge">May 1</span>
+            <div class="track"><b>Plan rate</b><span>New signups</span></div>
+            <div class="rate">$100</div>
+            <div class="rate later wide">$160</div>
+            <div class="track"><b>Prepaid rate</b><span>April 1 signup</span></div>
+            <div class="rate wide">$100</div>
+            <div class="rate later">$160</div>
+          </div>
+          <div class="amounts">
+            <div>
+              <span class="outcome">At renewal · recommended</span>
+              <strong>$0 April adjustment</strong>
+              <small id="renewal">Keep the $100 April charge. Bill $160 on May 1.</small>
+            </div>
+            <div>
+              <span class="outcome">If repriced halfway through April</span>
+              <strong id="adjustment">$30 extra due</strong>
+              <small id="math">$50 + $80 = $130 for April. Already billed $100.</small>
+            </div>
+          </div>
+        </div>
+      </div>
+      <p>
+        With six days left on April 25, a prorated cancellation credits $20 from the original $100 fee. The
+        new plan rate does not change that credit.
+      </p>
+    </section>
+    <section>
+      <h2>What happened when a two-line draft was recalculated</h2>
+      <p>Each run returned two lines. The bars count rows read back from the in-memory store.</p>
+      <div
+        class="plot"
+        role="img"
+        aria-label="Stable IDs kept two rows after each run. Missing both IDs kept two rows but replaced them. Omitting just one ID left three rows then four."
+      >
+        <span></span>
+        <span class="label">After run 1</span>
+        <span class="label">After run 2</span>
+        <span>Both IDs stable</span>
+        <span class="bar">
+          <i style="--n: 2"></i>
+          2
+        </span>
+        <span class="bar">
+          <i style="--n: 2"></i>
+          2
+        </span>
+        <span>Both IDs missing</span>
+        <span class="bar">
+          <i style="--n: 2"></i>
+          2
+        </span>
+        <span class="bar">
+          <i style="--n: 2"></i>
+          2
+        </span>
+        <span>One ID missing</span>
+        <span class="bar warn">
+          <i style="--n: 3"></i>
+          3
+        </span>
+        <span class="bar warn">
+          <i style="--n: 4"></i>
+          4
+        </span>
+      </div>
+      <p id="note">
+        With both references missing, the service replaced the invoice line IDs each time. With one missing,
+        it kept the old row and inserted another.
+      </p>
+    </section>
+    <section class="seats">
+      <h2>Premium Seat · $100 per month</h2>
+      <p>
+        Three seats increase to five at the midpoint. Manual mode keeps the same price and records two
+        quantity periods.
+      </p>
+      <div class="pair">
+        <div>
+          <b>Advance</b>
+          <br />
+          $300 at the start and a $100 adjustment.
+        </div>
+        <div>
+          <b>Arrears</b>
+          <br />
+          $150 + $250 on the closing bill.
+        </div>
+      </div>
+    </section>
+    <script>
+      const buttons = document.querySelectorAll("button[data-mode]");
+      function selectMode(mode) {
+        const manual = mode === "manual";
+        document.body.classList.toggle("manual", manual);
+        for (const button of buttons)
+          button.setAttribute("aria-pressed", String(button.dataset.mode === mode));
+        for (const el of document.querySelectorAll(".source, path"))
+          el.classList.toggle("active", el.dataset.mode === mode);
+        document.getElementById("identity").textContent = manual
+          ? "ID from the stored subscription line"
+          : "ID from subscription + concrete price";
+        document.getElementById("terms").textContent = manual
+          ? "Read stored lines and the prices they reference. Existing edits still work."
+          : "Build in memory. The customer cannot change individual lines.";
+      }
+      for (const button of buttons) button.addEventListener("click", () => selectMode(button.dataset.mode));
+      const prices = document.querySelectorAll("button[data-dollars]");
+      for (const button of prices) {
+        button.addEventListener("click", () => {
+          const next = Number(button.dataset.dollars);
+          const delta = (next - 100) / 2;
+          for (const option of prices) option.setAttribute("aria-pressed", String(option === button));
+          for (const label of document.querySelectorAll(".rate.later"))
+            label.textContent = next === 0 ? "No fee" : "$" + next;
+          document.getElementById("renewal").textContent =
+            "Keep the $100 April charge. " +
+            (next === 0 ? "No fee on May 1." : "Bill $" + next + " on May 1.");
+          document.getElementById("adjustment").textContent =
+            "$" + Math.abs(delta) + (delta > 0 ? " extra due" : " credit due");
+          document.getElementById("math").textContent =
+            "$50 + $" + next / 2 + " = $" + (100 + delta) + " for April. Already billed $100.";
+        });
+      }
+    </script>
+  </body>
+</html>
